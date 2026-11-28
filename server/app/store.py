@@ -33,6 +33,41 @@ class Store:
                 if 'place_id' not in {r[1] for r in db.execute('PRAGMA table_info('+table+')')}:
                     db.execute('ALTER TABLE '+table+" ADD COLUMN place_id TEXT NOT NULL DEFAULT ''")
             db.execute("UPDATE attempts SET status='interrupted' WHERE status='processing'")
+            self._migrate_place_data(db, directory)
+
+    @staticmethod
+    def _migrate_place_data(db, directory):
+        # Run once in the same transaction as the schema change. Never guess a
+        # place for batch samples or a formerly global threshold.
+        marker = 'migration:place-data-v1'
+        if db.execute('SELECT 1 FROM runtime_settings WHERE key=?', (marker,)).fetchone():
+            return
+        db.execute('INSERT OR IGNORE INTO locations SELECT place_id, MIN(created_at) FROM sessions WHERE place_id<>? GROUP BY place_id', ('',))
+        for path in (directory / 'places').glob('*.json'):
+            try:
+                place = json.loads(path.read_text(encoding='utf-8')).get('place_id')
+                if isinstance(place, str) and place.strip():
+                    db.execute('INSERT OR IGNORE INTO locations VALUES (?,?)', (place, now()))
+            except (ValueError, OSError):
+                continue
+        db.execute('''UPDATE calibration_samples SET place_id=(
+            SELECT s.place_id FROM attempts a JOIN sessions s ON s.session_id=a.session_id
+            WHERE a.attempt_id=calibration_samples.attempt_id)
+            WHERE place_id='' AND EXISTS (
+            SELECT 1 FROM attempts a JOIN sessions s ON s.session_id=a.session_id
+            WHERE a.attempt_id=calibration_samples.attempt_id AND s.place_id<>'')''')
+        orphaned = any(db.execute('SELECT 1 FROM '+table+" WHERE place_id='' LIMIT 1").fetchone()
+                       for table in ('calibration_samples', 'collection_records'))
+        if orphaned:
+            archive = '이전 데이터 (장소 미확인)'
+            while db.execute('SELECT 1 FROM locations WHERE place_id=?', (archive,)).fetchone():
+                archive += '_'
+            db.execute('INSERT INTO locations VALUES (?,?)', (archive, now()))
+            for table in ('calibration_samples', 'collection_records'):
+                db.execute('UPDATE '+table+" SET place_id=? WHERE place_id=''", (archive,))
+        # Leave the legacy 'calibration' setting intact for recovery; it must
+        # not silently become an active threshold for an arbitrary place.
+        db.execute('INSERT INTO runtime_settings VALUES (?,?)', (marker, 'true'))
 
     @contextmanager
     def connection(self):

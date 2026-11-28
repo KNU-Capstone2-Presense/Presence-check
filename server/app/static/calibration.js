@@ -39,7 +39,7 @@ const batch=document.createElement('div');
 batch.innerHTML=`<hr><label>대기 중인 앱</label><select id="batch-client"></select>
 <div class="actions"><select id="batch-label"><option value="direct">Direct</option><option value="relay">Relay</option></select><select id="batch-purpose"><option value="calibration">기준 설정</option><option value="evaluation">별도 평가</option></select></div>
 <label>표본 수 (1개 = 10회 중앙값)</label><input id="batch-count" type="number" min="1" max="10000" value="20">
-<div class="actions"><button id="batch-start">반복 수집</button><button id="batch-stop" disabled>중지</button></div><p id="batch-progress" class="hint"></p>
+<div class="actions"><button id="batch-start">반복 수집</button><button id="batch-stop" disabled>중지</button><button id="batch-resume" disabled>남은 수집 재개</button></div><p id="batch-progress" class="hint"></p>
 <button id="open-chart">표본·임계값 그래프</button>
 <p id="evaluation-summary" class="hint"></p><label for="remove-sample">등록 표본 제외 · 라벨별 RTT 큰 순</label><select id="remove-sample"><option value="">선택</option></select>
 <div class="actions"><button id="remove-collected">선택 표본 제외</button><button id="reset-samples">표본 초기화</button></div>`;
@@ -94,12 +94,14 @@ async function refreshBatch(){
  try{
  const data=await api('/api/collection'),s=$('batch-client'),old=s.value;s.replaceChildren();for(const c of data.clients)s.append(new Option(c.student_id+(c.busy?' · 측정 중':''),c.id));if([...s.options].some(o=>o.value===old))s.value=old;
  const run=data.runs.find(r=>r.id===currentRun)||data.runs.at(-1);
- if(run){currentRun=run.id;$('batch-progress').textContent=`${run.label} ${run.completed}/${run.requested} · ${ {running:'수집 중',complete:'완료',stopped:'중지',error:'오류'}[run.status]}${run.message?' · '+run.message:''}`;$('batch-stop').disabled=run.status!=='running'}
+ if(run){currentRun=run.id;$('batch-progress').textContent=`${run.label} ${run.completed}/${run.requested} · ${ {running:'수집 중',complete:'완료',stopped:'중지',error:'오류'}[run.status]} · 실패 ${run.failures||0}회${run.message?' · '+run.message:''}`;$('batch-stop').disabled=run.status!=='running'}
+ $('batch-resume').disabled=!run||!['error','stopped'].includes(run.status)||run.completed>=run.requested||!data.clients.some(c=>!c.busy);
  showCalibration(await api('/api/calibration'));drawSamples();
  const e=await api('/api/evaluation'),fmt=n=>n==null?'—':n.toFixed(1)+'%';$('evaluation-summary').textContent=`별도 평가: Direct ${e.direct.count}개 / FRR ${fmt(e.direct.percent)} · Relay ${e.relay.count}개 / 탐지율 ${fmt(e.relay.percent)}`;
  }catch(e){$('calibration-message').textContent=e.message}
 }
 $('batch-start').onclick=async()=>{try{const r=await api('/api/collection/start',{place_id:$('place').value,client_id:$('batch-client').value,label:$('batch-label').value,count:Number($('batch-count').value),purpose:$('batch-purpose').value});currentRun=r.id;await refreshBatch()}catch(e){$('calibration-message').textContent=e.message}};
+$('batch-resume').onclick=async()=>{try{if(!currentRun)return;await api('/api/collection/start',{place_id:$('place').value,client_id:$('batch-client').value,label:$('batch-label').value,resume_run_id:currentRun});await refreshBatch()}catch(e){$('calibration-message').textContent=e.message}};
 $('batch-stop').onclick=async()=>{if(currentRun){await api('/api/collection/'+currentRun+'/stop',{});$('batch-progress').textContent='현재 표본 측정 후 중지'}};
 $('remove-collected').onclick=()=>tag('remove',$('remove-sample').value,'제외할 표본을 선택하세요');
 calibrationBox.addEventListener('toggle',refreshBatch);setInterval(refreshBatch,2000);
@@ -109,7 +111,7 @@ $('reset-samples').onclick=async()=>{
  try{
   const data=await api('/api/calibration/reset',{});
   manualThreshold=null;currentRun=null;showCalibration(data);drawSamples();
-  $('batch-progress').textContent='';$('batch-stop').disabled=true;
+  $('batch-progress').textContent='';$('batch-stop').disabled=true;$('batch-resume').disabled=true;
   $('evaluation-summary').textContent='별도 평가: Direct 0개 · Relay 0개';
   $('calibration-message').textContent='표본 초기화 완료';
  }catch(e){$('calibration-message').textContent=e.message}
@@ -118,6 +120,6 @@ $('reset-samples').onclick=async()=>{
 function resetPlaceCalibration(){
  calibrationState=null;manualThreshold=null;currentRun=null;attemptOptionsStamp='';sampleOptionsStamp='';
  $('calibration-summary').textContent='';$('calibration-message').textContent='';$('batch-progress').textContent='';$('batch-client').replaceChildren();$('evaluation-summary').textContent='';$('batch-stop').disabled=true;
- $('apply-calibration').disabled=true;drawSamples();updateAttemptOptions();updateSampleOptions();
+ $('apply-calibration').disabled=true;$('batch-resume').disabled=true;drawSamples();updateAttemptOptions();updateSampleOptions();
  if($('place').value)api('/api/calibration').then(data=>{showCalibration(data);drawSamples()}).catch(e=>$('calibration-message').textContent=e.message);
 }

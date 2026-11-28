@@ -80,7 +80,7 @@ el('connect').onclick=()=>{
     if(m.type==='collection_ready')status('수집 대기 · 관리자 화면에서 시작');
     if(m.type==='collection_progress')status(`수집 ${m.completed} / ${m.total}`);
     if(m.type==='collection_done')status(`수집 완료 ${m.completed}개 · 대기 중`);
-    if(m.type==='error'){status(m.message||'수집 오류',true);socket?.close()}
+    if(m.type==='error'){status(m.message||'수집 오류',true);collecting=false;finish();socket?.close()}
     return;
    }
    if(!pending||m.attempt_id!==pending)return;
@@ -99,7 +99,7 @@ function authenticate(){
  if(!session||!picture||socket?.readyState!==WebSocket.OPEN||pending)return;
  pending=crypto.randomUUID();localStorage.setItem('student_id',student.value.trim());el('result').hidden=true;ready();
  socket.send(JSON.stringify({type:'auth_request',attempt_id:pending,student_id:student.value.trim(),...session,image:{mime_type:'image/jpeg',data_base64:picture.split(',')[1]},qr_polygon:qrPolygon}));status('인증 중…');
- timer=setTimeout(()=>{status('응답 시간이 초과되었습니다. 결과를 확인하세요',true);finish()},90000);
+ timer=setTimeout(()=>{status('응답 시간이 초과되었습니다. 결과를 확인한 뒤 다시 연결하세요',true);finish();socket?.close()},90000);
 };
 window.addEventListener('pagehide',()=>{stopCamera();socket?.close()});
 function beginCollection(){
