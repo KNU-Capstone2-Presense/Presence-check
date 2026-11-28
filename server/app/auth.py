@@ -12,7 +12,7 @@ from PIL import Image, UnidentifiedImageError
 from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 from .schemas import AuthRequest, PlaceResult, CollectionReady
-from .place.service import verify_place
+from .place.runner import PlaceBusyError
 from .relay.service import measure_rtt
 
 log = logging.getLogger(__name__)
@@ -73,8 +73,12 @@ async def authenticate(ws, store, settings):
             relay = await measure_rtt(ws, attempt_id, current_settings)
             relay['calibration_id'] = calibration['id'] if calibration else None
             try:
-                place = await asyncio.wait_for(asyncio.to_thread(verify_place, request.place_id, image_path, request.qr_polygon), timeout=60)
+                place = await ws.app.state.place_runner.verify(request.place_id, image_path, request.qr_polygon)
                 place = PlaceResult.model_validate(place)
+            except PlaceBusyError as exc:
+                place = PlaceResult(status='inconclusive', decision='장소 판정 불가', reason=str(exc))
+            except asyncio.TimeoutError:
+                place = PlaceResult(status='inconclusive', decision='장소 판정 불가', reason='장소 분석 시간 초과 · 다시 촬영하세요')
             except Exception:
                 log.exception('Place verification failed')
                 place = PlaceResult(status='inconclusive', decision='장소 판정 불가', reason='장소 검증 오류 또는 시간 초과')

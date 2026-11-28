@@ -12,7 +12,8 @@ document.getElementById('register-place').onclick=async()=>{
   const files=[...$('ref-file').files];if(!files.length)throw Error('기준 사진을 선택하세요');if(files.length>10)throw Error('최대 10장까지 선택하세요');
   const place=$('place').value.trim(),mode=$('ref-mode').value;if(!place)throw Error('장소를 먼저 선택하세요');
   const places=await api('/api/places'),existing=places.find(p=>p.place_id===place);
-  if(mode==='append'&&files.length+(existing?(existing.references?.length||1):0)>10)throw Error('장소당 최대 10장입니다. 전체 교체를 선택하거나 사진 수를 줄이세요');
+  const existingCount=existing?.references?.length??(existing?.reference_id?1:0);
+  if(mode==='append'&&files.length+existingCount>10)throw Error('장소당 최대 10장입니다. 전체 교체를 선택하거나 사진 수를 줄이세요');
   const prepared=[];
   for(const file of files){
    if(file.size>20*1024*1024)throw Error('사진은 각각 20MB 이하여야 합니다');

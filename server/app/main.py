@@ -14,6 +14,7 @@ from .schemas import SessionCreate, PlaceRegistration, CalibrationSample, Calibr
 from .relay.calibration import calculate, apply as apply_calibration
 from .auth import decode_image
 from .place.service import register_place
+from .place.runner import PlaceRunner
 from .store import Store
 from .relay.collection import Collections
 from .schemas import CollectionStart
@@ -24,7 +25,11 @@ async def lifespan(app):
     app.state.settings = load_settings()
     app.state.store = Store(app.state.settings.data_dir)
     app.state.collections = Collections()
-    yield
+    app.state.place_runner = PlaceRunner()
+    try:
+        yield
+    finally:
+        await app.state.place_runner.close()
 
 app = FastAPI(title='AttendanceDemo 서버', version='0.1.0', lifespan=lifespan)
 
@@ -82,7 +87,7 @@ def health(request: Request, place_id: str = ""):
     s = request.app.state.settings
     active = request.app.state.store.active_calibration(place_id)
     return dict(status='ok', place_status='ready', rtt_samples=s.samples,
-                rtt_warmups=s.warmups, threshold_ms=active['threshold_ms'] if active else s.threshold_ms, statistic='median')
+                rtt_warmups=s.warmups, threshold_ms=active['threshold_ms'] if active else None, statistic='median')
 
 @app.get('/admin-place.js', include_in_schema=False)
 def admin_place_script():

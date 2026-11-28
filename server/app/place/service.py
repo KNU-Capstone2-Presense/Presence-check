@@ -44,7 +44,11 @@ def feature_mask(image, polygon=None):
         cv2.fillConvexPoly(mask,np.round(center+(points-center)*1.2).astype(np.int32),0)
     return mask
 
-def verify_place(place_id: str, image_path: Path, qr_polygon=None) -> PlaceResult:
+def verify_place(place_id: str, image_path: Path, qr_polygon=None, cancel_event=None) -> PlaceResult:
+    def check_cancelled():
+        if cancel_event is not None and cancel_event.is_set():
+            raise TimeoutError('장소 분석 시간 초과')
+    check_cancelled()
     directory=image_path.parent.parent;metadata=directory/'places'/f'{place_key(place_id)}.json'
     if not metadata.exists():return PlaceResult(status='inconclusive',decision='판정 불가',reason='기준 이미지 미등록')
     info=json.loads(metadata.read_text(encoding='utf-8'))
@@ -54,6 +58,7 @@ def verify_place(place_id: str, image_path: Path, qr_polygon=None) -> PlaceResul
     kp2,d2=cv2.SIFT_create(nfeatures=3000).detectAndCompute(cv2.cvtColor(query,cv2.COLOR_BGR2GRAY),feature_mask(query,qr_polygon))
     results=[];matches=[]
     for ref in references:
+        check_cancelled()
         try:
             result,match=compare_reference(directory,ref,kp2,d2)
         except (ValueError,OSError,cv2.error):
@@ -71,11 +76,13 @@ def verify_place(place_id: str, image_path: Path, qr_polygon=None) -> PlaceResul
         result.status='inconclusive';result.decision='판정 불가';result.reason='일치 기준 없음 · 일부 기준은 비교 근거 부족, 다른 각도로 재촬영하세요'
     # Draw only the selected comparison; the picture is display-only and never affects the decision.
     output=None
+    check_cancelled()
     if matches[index] is not None:
         kp1,good,mask=matches[index]
         try:output=draw_matches(load_image(directory/'places'/f"{references[index]['reference_id']}.jpg"),kp1,query,kp2,good,mask)
         except (ValueError,OSError,cv2.error):output=None
     if output is not None:
+        check_cancelled()
         destination=directory/'matches';destination.mkdir(exist_ok=True)
         ok,buffer=cv2.imencode('.jpg',output)
         if ok:
