@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, Response
 from .auth import authenticate
 from .config import load_settings
+from .network import student_peer_allowed
 from .schemas import SessionCreate, PlaceRegistration, CalibrationSample, CalibrationApply
 from .relay.calibration import calculate, apply as apply_calibration
 from .auth import decode_image
@@ -161,6 +162,11 @@ def attempt_image(attempt_id: UUID, request: Request):
 
 @app.websocket('/ws')
 async def student(ws: WebSocket):
+    settings = ws.app.state.settings
+    # Requires --no-proxy-headers: use the actual TCP peer, not X-Forwarded-For.
+    if not student_peer_allowed(ws.client.host if ws.client else None, settings.allowed_student_networks):
+        await ws.close(code=1008)
+        return
     await authenticate(ws, ws.app.state.store, ws.app.state.settings)
 
 @app.post('/api/places', status_code=201)
