@@ -32,6 +32,27 @@ def register_place(directory, payload, raw):
         temp=root/f'{uuid4()}.tmp';temp.write_text(json.dumps(item,ensure_ascii=False),encoding='utf-8');os.replace(temp,destination)
         return item
 
+def edit_references(directory, payload, remove=False):
+    with registration_lock:
+        root=directory/'places'
+        destination=root/f'{place_key(payload.place_id)}.json'
+        if not destination.exists():raise ValueError('기준 사진을 먼저 추가하세요')
+        item=json.loads(destination.read_text(encoding='utf-8'))
+        refs=item.get('references',[])
+        if remove:
+            remaining=[r for r in refs if r['reference_id']!=str(payload.reference_id)]
+            if len(remaining)==len(refs):raise ValueError('등록된 사진이 아닙니다')
+            item['references']=remaining
+            item['reference_id']=remaining[-1]['reference_id'] if remaining else None
+        else:
+            item['thresholds'].update(min_inliers=payload.min_inliers,min_ratio=payload.min_ratio)
+            for ref in refs:ref['thresholds'].update(min_inliers=payload.min_inliers,min_ratio=payload.min_ratio)
+        temp=root/f'{uuid4()}.tmp'
+        temp.write_text(json.dumps(item,ensure_ascii=False),encoding='utf-8')
+        os.replace(temp,destination)
+        # Keep immutable files for historical authentication details.
+        return item
+
 def feature_mask(image, polygon=None):
     mask=np.full(image.shape[:2],255,np.uint8);polygons=[]
     try:
