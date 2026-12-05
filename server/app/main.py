@@ -14,7 +14,8 @@ from .network import student_peer_allowed
 from .schemas import SessionCreate, PlaceRegistration, CalibrationSample, CalibrationApply
 from .relay.calibration import calculate, apply as apply_calibration
 from .auth import decode_image
-from .place.service import register_place
+from .place.service import register_place, edit_references
+from .schemas import ReferenceRemoval, PlaceThresholds
 from .place.runner import PlaceRunner
 from .store import Store
 from .relay.collection import Collections
@@ -183,6 +184,16 @@ def places(request: Request):
     metadata={v['place_id']:v for v in [json.loads(p.read_text(encoding='utf-8')) for p in root.glob('*.json')]}
     return [dict(v,**{k:x for k,x in metadata.get(v['place_id'],{}).items() if k!='place_id'}) for v in request.app.state.store.places()]
 
+@app.post('/api/places/remove-reference')
+def remove_reference(payload: ReferenceRemoval, request: Request):
+    try:return edit_references(request.app.state.settings.data_dir,payload,remove=True)
+    except ValueError as exc:raise HTTPException(400,str(exc))
+
+@app.post('/api/places/thresholds')
+def place_thresholds(payload: PlaceThresholds, request: Request):
+    try:return edit_references(request.app.state.settings.data_dir,payload)
+    except ValueError as exc:raise HTTPException(400,str(exc))
+
 @app.get('/api/references/{reference_id}')
 def reference(reference_id: UUID, request: Request):
     path=request.app.state.settings.data_dir/'places'/f'{reference_id}.jpg'
@@ -194,6 +205,12 @@ def matches(attempt_id: UUID, request: Request):
     path=request.app.state.settings.data_dir/'matches'/f'{attempt_id}.jpg'
     if not path.is_file():raise HTTPException(404,'매칭 이미지가 없습니다')
     return FileResponse(path,media_type='image/jpeg')
+
+@app.post('/api/sessions/{session_id}/attempts/{attempt_id}/hide')
+def hide_attempt(session_id: UUID, attempt_id: UUID, request: Request):
+    if not request.app.state.store.hide_attempt(str(session_id), str(attempt_id)):
+        raise HTTPException(404, '인증 기록을 찾을 수 없습니다')
+    return {'status':'hidden'}
 
 @app.post('/api/sessions/{session_id}/clear')
 def clear_session_attempts(session_id: UUID, request: Request):

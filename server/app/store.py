@@ -162,6 +162,11 @@ class Store:
         for r in rows:r['result']=json.loads(r['result'])
         return rows
 
+    def hide_attempt(self, session_id, attempt_id):
+        with self.connection() as db:
+            return db.execute('UPDATE attempts SET hidden=1 WHERE session_id=? AND attempt_id=? AND hidden=0',
+                              (session_id, attempt_id)).rowcount > 0
+
     def clear_attempts(self, session_id):
         with self.connection() as db:
             db.execute('UPDATE attempts SET hidden=1 WHERE session_id=?',(session_id,))

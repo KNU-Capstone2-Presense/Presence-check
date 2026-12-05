@@ -51,6 +51,13 @@ class CalibrationSample(BaseModel):
     attempt_id: UUID
     label: Literal['direct','relay','remove']
 
+class ReferenceRemoval(SessionCreate):
+    reference_id: UUID
+
+class PlaceThresholds(SessionCreate):
+    min_inliers: int = Field(ge=4, le=5000)
+    min_ratio: float = Field(gt=0, le=1)
+
 class CollectionReady(BaseModel):
     session_id: str
     place_id: str
